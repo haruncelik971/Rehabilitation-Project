@@ -9,9 +9,14 @@ from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox
 
+# Proje ana klasörünü Python yoluna ekle (games klasörünü görebilmek için)
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from games.wrist_pilot import WristPilotGame
+
 # --- AĞ AYARLARI ---
 UDP_IP = "0.0.0.0"
 UDP_PORT = 5005
+
 
 class RehabDashboard:
     def __init__(self, root):
@@ -25,10 +30,11 @@ class RehabDashboard:
         self.max_force = 0
         self.running = True
 
-        # Kayıt Değişkenleri
+        # Kayıt ve Aktif Oyun Değişkenleri
         self.is_recording = False
         self.session_data = []
         self.last_saved_file = None
+        self.active_game = None
 
         self.setup_ui()
 
@@ -84,9 +90,18 @@ class RehabDashboard:
         game_frame = tk.LabelFrame(self.root, text=" Egzersiz Oyunları & Analiz ", font=("Arial", 11, "bold"), fg="white", bg="#2f3640", padx=15, pady=10)
         game_frame.pack(fill="x", padx=20, pady=8)
 
-        tk.Button(game_frame, text="Oyun 1 (Yakında)", command=lambda: self.launch_game("Oyun 1"), bg="#54a0ff", fg="white", width=18, height=2).pack(side="left", padx=8)
+        tk.Button(game_frame, text="Oyun 1: Bilek Pilotu", command=self.launch_wrist_pilot, bg="#54a0ff", fg="white", font=("Arial", 9, "bold"), width=18, height=2).pack(side="left", padx=8)
         tk.Button(game_frame, text="Oyun 2 (Yakında)", command=lambda: self.launch_game("Oyun 2"), bg="#5f27cd", fg="white", width=18, height=2).pack(side="left", padx=8)
         tk.Button(game_frame, text="Doktor Raporu", command=self.open_doctor_report, bg="#10ac84", fg="white", font=("Arial", 9, "bold"), width=18, height=2).pack(side="right", padx=8)
+
+    def launch_wrist_pilot(self):
+        if self.active_game is not None:
+            messagebox.showinfo("Bilgi", "Oyun 1 zaten açık!")
+            return
+        self.active_game = WristPilotGame(self.root, on_close_callback=self.on_game_closed)
+
+    def on_game_closed(self):
+        self.active_game = None
 
     def toggle_recording(self):
         if not self.is_recording:
@@ -150,7 +165,9 @@ class RehabDashboard:
 
         self.status_lbl.config(text=f"Bağlandı! Veri Kaynağı: {sender_ip}", fg="#1dd1a1")
 
-        # Kayıt açıksa veriyi listeye ekle
+        if self.active_game is not None:
+            self.active_game.update_sensor(pitch, roll, force)
+
         if self.is_recording:
             self.session_data.append({
                 "timestamp": timestamp,
@@ -190,6 +207,7 @@ class RehabDashboard:
     def on_close(self):
         self.running = False
         self.root.destroy()
+
 
 if __name__ == "__main__":
     root = tk.Tk()
