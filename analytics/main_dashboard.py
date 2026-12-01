@@ -9,13 +9,14 @@ from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-# Proje ana klasörünü Python yoluna ekle (games klasörünü görebilmek için)
+# Proje ana klasörünü Python yoluna ekle
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from games.wrist_pilot import WristPilotGame
 
 # --- AĞ AYARLARI ---
 UDP_IP = "0.0.0.0"
 UDP_PORT = 5005
+GAME_UDP_PORT = 5006  # Pygame oyunlarına veri aktarım portu
 
 
 class RehabDashboard:
@@ -35,6 +36,10 @@ class RehabDashboard:
         self.session_data = []
         self.last_saved_file = None
         self.active_game = None
+        self.game_process = None
+
+        # Pygame oyunlarına veri köprülemek için soket
+        self.forward_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
         self.setup_ui()
 
@@ -90,8 +95,8 @@ class RehabDashboard:
         game_frame = tk.LabelFrame(self.root, text=" Egzersiz Oyunları & Analiz ", font=("Arial", 11, "bold"), fg="white", bg="#2f3640", padx=15, pady=10)
         game_frame.pack(fill="x", padx=20, pady=8)
 
-        tk.Button(game_frame, text="Oyun 1: Bilek Pilotu", command=self.launch_wrist_pilot, bg="#54a0ff", fg="white", font=("Arial", 9, "bold"), width=18, height=2).pack(side="left", padx=8)
-        tk.Button(game_frame, text="Oyun 2 (Yakında)", command=lambda: self.launch_game("Oyun 2"), bg="#5f27cd", fg="white", width=18, height=2).pack(side="left", padx=8)
+        tk.Button(game_frame, text="Uzay Pilotu", command=self.launch_wrist_pilot, bg="#54a0ff", fg="white", font=("Arial", 9, "bold"), width=18, height=2).pack(side="left", padx=8)
+        tk.Button(game_frame, text="Ördek Avı", command=self.launch_duck_hunt, bg="#5f27cd", fg="white", font=("Arial", 9, "bold"), width=18, height=2).pack(side="left", padx=8)
         tk.Button(game_frame, text="Doktor Raporu", command=self.open_doctor_report, bg="#10ac84", fg="white", font=("Arial", 9, "bold"), width=18, height=2).pack(side="right", padx=8)
 
     def launch_wrist_pilot(self):
@@ -99,6 +104,14 @@ class RehabDashboard:
             messagebox.showinfo("Bilgi", "Oyun 1 zaten açık!")
             return
         self.active_game = WristPilotGame(self.root, on_close_callback=self.on_game_closed)
+
+    def launch_duck_hunt(self):
+        # Ördek Avı'nı ayrı Pygame penceresi olarak başlat
+        if self.game_process is not None and self.game_process.poll() is None:
+            messagebox.showinfo("Bilgi", "Ördek Avı zaten açık!")
+            return
+        game_script = os.path.join("games", "duck_hunt.py")
+        self.game_process = subprocess.Popen([sys.executable, game_script])
 
     def on_game_closed(self):
         self.active_game = None
@@ -148,6 +161,12 @@ class RehabDashboard:
         while self.running:
             try:
                 data, addr = sock.recvfrom(1024)
+                # Gelen ham veriyi anında Pygame oyununa (Port 5006) aktar
+                try:
+                    self.forward_sock.sendto(data, ("127.0.0.1", GAME_UDP_PORT))
+                except Exception:
+                    pass
+
                 sensor_data = json.loads(data.decode("utf-8"))
                 self.root.after(0, self.update_ui, sensor_data, addr[0])
             except socket.timeout:
@@ -201,11 +220,11 @@ class RehabDashboard:
         self.max_force = 0
         self.stats_lbl.config(text="Maks. Pitch: 0.0°  |  Maks. Roll: 0.0°  |  Maks. Güç: 0")
 
-    def launch_game(self, name):
-        messagebox.showinfo("Modül Hazır", f"{name} modülü buraya entegre edilecek!")
-
     def on_close(self):
         self.running = False
+        self.forward_sock.close()
+        if self.game_process is not None and self.game_process.poll() is None:
+            self.game_process.terminate()
         self.root.destroy()
 
 
