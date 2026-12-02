@@ -20,6 +20,27 @@ ASSET_DIR = os.path.join(
     "assets", "duck_hunt", "images"
 )
 
+SOUND_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "assets", "duck_hunt", "sounds"
+)
+
+
+def load_sound(base_name, volume=0.7):
+    """Ses dosyası varsa (.wav, .ogg, .mp3) yükler, yoksa None döner."""
+    if not pygame.mixer.get_init():
+        return None
+    for ext in (".wav", ".ogg", ".mp3"):
+        path = os.path.join(SOUND_DIR, base_name + ext)
+        if os.path.exists(path):
+            try:
+                snd = pygame.mixer.Sound(path)
+                snd.set_volume(volume)
+                return snd
+            except Exception:
+                return None
+    return None
+
 
 def load_image(base_name, size=None, remove_white=False):
     """Görsel varsa (.png, .jpg, .jpeg, .jfif) yükler, kenarlardaki beyazlığı tamamen temizler."""
@@ -196,8 +217,29 @@ class PopupText:
 
 def main():
     pygame.init()
+    try:
+        pygame.mixer.init(frequency=44100, size=-16, channels=2, buffer=512)
+    except Exception:
+        pass
+
+    sounds = {
+        "shot": load_sound("shot", 0.65),
+        "hit": load_sound("hit", 0.70),
+        "golden_hit": load_sound("golden_hit", 0.80),
+        "quack": load_sound("quack", 0.50),
+        "miss": load_sound("miss", 0.45),
+        "escape": load_sound("escape", 0.55),
+        "gameover": load_sound("gameover", 0.70),
+    }
+    muted = False
+
+    def play_sfx(name):
+        if not muted and sounds.get(name):
+            sounds[name].play()
+
+
     screen = pygame.display.set_mode((WIDTH, HEIGHT))
-    pygame.display.set_caption("Oyun 2 - Ördek Avı (Pygame 60 FPS)")
+    pygame.display.set_caption("Ördek Avı (Pygame 60 FPS)")
     clock = pygame.time.Clock()
 
     font_hud = pygame.font.SysFont("consolas", 22, bold=True)
@@ -246,6 +288,8 @@ def main():
                     ducks = [Duck(sprites_right, sprites_left)]
                     particles.clear()
                     popups.clear()
+                elif event.key == pygame.K_m:
+                    muted = not muted
 
         # 2. En güncel UDP sensör paketini oku
         while True:
@@ -271,6 +315,7 @@ def main():
         if not game_over:
             if force >= 380 and trigger_ready:
                 trigger_ready = False
+                play_sfx("shot")  # <--- SES: Tüfek atışı
                 shake_frames = 6
                 flash_alpha = 110
                 hit_any = False
@@ -287,6 +332,7 @@ def main():
                         score += d.points
                         hits += 1
                         hit_any = True
+                        play_sfx("golden_hit" if d.golden else "hit")  # <--- SES: İsabet / Altın ördek
                         colors = [(250, 204, 21), (254, 240, 138), (255, 255, 255)] if d.golden else [(161, 98, 7), (21, 128, 61), (255, 255, 255)]
                         for _ in range(18):
                             particles.append(Particle(d.x, d.y, random.choice(colors)))
@@ -294,9 +340,32 @@ def main():
                         break
 
                 if not hit_any:
+                    play_sfx("miss")  # <--- SES: Iska
                     popups.append(PopupText(aim_x, aim_y - 20, "ISKA!", (248, 113, 113), font_hud))
             elif force < 250:
                 trigger_ready = True
+
+            # Yeni ördek üret
+            spawn_timer += 1
+            if spawn_timer >= 150 and len(ducks) < 2:
+                ducks.append(Duck(sprites_right, sprites_left))
+                play_sfx("quack")  # <--- SES: Ördek çıkışı
+                spawn_timer = 0
+
+            # Ördekleri güncelle
+            alive_ducks = []
+            for d in ducks:
+                res = d.update()
+                if res == "escaped":
+                    misses_left -= 1
+                    if misses_left <= 0:
+                        game_over = True
+                        play_sfx("gameover")  # <--- SES: Seans bitti
+                    else:
+                        play_sfx("escape")  # <--- SES: Ördek kaçtı
+                elif res == "alive":
+                    alive_ducks.append(d)
+            ducks = alive_ducks
 
             # Yeni ördek üret
             spawn_timer += 1
